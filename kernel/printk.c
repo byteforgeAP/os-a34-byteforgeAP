@@ -26,9 +26,9 @@ static struct {
 static char digits[] = "0123456789abcdef";
 
 static void
-printint(long long xx, int base, int sign)
+printint(long long xx, int base, int sign, int width, int zero)
 {
-  char buf[20];
+  char buf[24];
   int i;
   unsigned long long x;
 
@@ -44,6 +44,10 @@ printint(long long xx, int base, int sign)
 
   if (sign)
     buf[i++] = '-';
+
+  // pad to the field width: zeros (%08x) or spaces (%8x)
+  for (; i < width && i < (int)sizeof(buf); i++)
+    buf[i] = zero ? '0' : ' ';
 
   while (--i >= 0)
     consputc(buf[i]);
@@ -77,6 +81,16 @@ printk(char *fmt, ...)
       continue;
     }
     i++;
+    // optional '0' flag and field width, as in %016lx
+    int zero = 0, width = 0;
+    if ((fmt[i] & 0xff) == '0') {
+      zero = 1;
+      i++;
+    }
+    while ((fmt[i] & 0xff) >= '0' && (fmt[i] & 0xff) <= '9') {
+      width = width * 10 + (fmt[i] - '0');
+      i++;
+    }
     c0 = fmt[i + 0] & 0xff;
     c1 = c2 = 0;
     if (c0)
@@ -84,28 +98,28 @@ printk(char *fmt, ...)
     if (c1)
       c2 = fmt[i + 2] & 0xff;
     if (c0 == 'd') {
-      printint(va_arg(ap, int), 10, 1);
+      printint(va_arg(ap, int), 10, 1, width, zero);
     } else if (c0 == 'l' && c1 == 'd') {
-      printint(va_arg(ap, uint64), 10, 1);
+      printint(va_arg(ap, uint64), 10, 1, width, zero);
       i += 1;
     } else if (c0 == 'l' && c1 == 'l' && c2 == 'd') {
-      printint(va_arg(ap, uint64), 10, 1);
+      printint(va_arg(ap, uint64), 10, 1, width, zero);
       i += 2;
     } else if (c0 == 'u') {
-      printint(va_arg(ap, uint32), 10, 0);
+      printint(va_arg(ap, uint32), 10, 0, width, zero);
     } else if (c0 == 'l' && c1 == 'u') {
-      printint(va_arg(ap, uint64), 10, 0);
+      printint(va_arg(ap, uint64), 10, 0, width, zero);
       i += 1;
     } else if (c0 == 'l' && c1 == 'l' && c2 == 'u') {
-      printint(va_arg(ap, uint64), 10, 0);
+      printint(va_arg(ap, uint64), 10, 0, width, zero);
       i += 2;
     } else if (c0 == 'x') {
-      printint(va_arg(ap, uint32), 16, 0);
+      printint(va_arg(ap, uint32), 16, 0, width, zero);
     } else if (c0 == 'l' && c1 == 'x') {
-      printint(va_arg(ap, uint64), 16, 0);
+      printint(va_arg(ap, uint64), 16, 0, width, zero);
       i += 1;
     } else if (c0 == 'l' && c1 == 'l' && c2 == 'x') {
-      printint(va_arg(ap, uint64), 16, 0);
+      printint(va_arg(ap, uint64), 16, 0, width, zero);
       i += 2;
     } else if (c0 == 'p') {
       printptr(va_arg(ap, uint64));

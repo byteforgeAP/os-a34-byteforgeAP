@@ -489,3 +489,83 @@ ismapped(pagetable_t pagetable, uint64 va)
   }
   return 0;
 }
+
+// ---------------------------------------------------------------------
+// A3 Part 1: inspecting page tables.
+
+// Prefixes for depth 1..3: one "| " per level.
+static char *vmprint_indent[] = { "", "| ", "| | ", "| | | " };
+
+// Print the valid PTEs of page-table page pt, which maps the virtual
+// addresses starting at base at the given level (2 = root), depth first
+// in index order. Stops at the trapframe/trampoline pages.
+static void
+vmprint_level(pagetable_t pt, int level, uint64 base, int depth)
+{
+  for (int i = 0; i < 512; i++) {
+    uint64 va = base + ((uint64)i << PXSHIFT(level));
+    if (va >= MAXVA - 2 * PGSIZE)
+      break;
+    pte_t pte = pt[i];
+    if ((pte & PTE_V) == 0)
+      continue;
+    uint64 pa = PTE2PA(pte);
+    if (pte & (PTE_R | PTE_W | PTE_X)) {
+      // leaf: also print the RWXU flags
+      printk("%s%d va=0x%016lx pte=0x%016lx pa=0x%016lx %c%c%c%c\n",
+             vmprint_indent[depth], i, va, pte, pa,
+             (pte & PTE_R) ? 'R' : '-', (pte & PTE_W) ? 'W' : '-',
+             (pte & PTE_X) ? 'X' : '-', (pte & PTE_U) ? 'U' : '-');
+    } else {
+      printk("%s%d va=0x%016lx pte=0x%016lx pa=0x%016lx\n",
+             vmprint_indent[depth], i, va, pte, pa);
+      if (level > 0)
+        vmprint_level((pagetable_t)pa, level - 1, va, depth + 1);
+    }
+  }
+}
+
+// Print a user page table: the root address, then one line per valid PTE.
+void
+vmprint(pagetable_t pt)
+{
+  printk("root 0x%016lx\n", (uint64)pt);
+  vmprint_level(pt, 2, 0, 1);
+}
+
+// Count, in page-table page pt (at level, mapping from base):
+// page-table pages (into *ptpages, this one included) and mapped
+// pages below limit (returned).
+static uint64
+vmcount_level(pagetable_t pt, int level, uint64 base, uint64 limit,
+              uint64 *ptpages)
+{
+  uint64 resident = 0;
+
+  (*ptpages)++;
+  for (int i = 0; i < 512; i++) {
+    pte_t pte = pt[i];
+    if ((pte & PTE_V) == 0)
+      continue;
+    uint64 va = base + ((uint64)i << PXSHIFT(level));
+    if (pte & (PTE_R | PTE_W | PTE_X)) {
+      // leaf; a superpage at level > 0 covers more than one page
+      uint64 size = 1L << PXSHIFT(level);
+      if (va < limit)
+        resident += ((limit - va < size) ? (limit - va) : size) / PGSIZE;
+    } else if (level > 0) {
+      resident += vmcount_level((pagetable_t)PTE2PA(pte), level - 1, va,
+                                limit, ptpages);
+    }
+  }
+  return resident;
+}
+
+// Return the number of mapped pages below sz in user page table pt,
+// and store the number of page-table pages (root included) in *ptpages.
+uint64
+vmcount(pagetable_t pt, uint64 sz, uint64 *ptpages)
+{
+  *ptpages = 0;
+  return vmcount_level(pt, 2, 0, PGROUNDUP(sz), ptpages);
+}

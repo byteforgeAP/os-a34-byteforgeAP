@@ -5,6 +5,7 @@
 #include "memlayout.h"
 #include "spinlock.h"
 #include "proc.h"
+#include "vmstat.h"
 #include "vm.h"
 
 uint64
@@ -109,4 +110,32 @@ sys_uptime(void)
   xticks = ticks;
   release(&tickslock);
   return xticks;
+}
+
+// int vmprint(void): print the caller's page table.
+uint64
+sys_vmprint(void)
+{
+  vmprint(myproc()->pagetable);
+  return 0;
+}
+
+// int vmstat(struct vmstat *st): memory statistics for the caller.
+uint64
+sys_vmstat(void)
+{
+  struct proc *p = myproc();
+  struct vmstat st;
+  uint64 addr;
+
+  argaddr(0, &addr);
+
+  st.sz = p->sz;
+  st.resident = vmcount(p->pagetable, p->sz, &st.ptpages);
+  st.lazy = PGROUNDUP(p->sz) / PGSIZE - st.resident;
+  st.freepages = kfreepages();
+
+  if (copyout(p->pagetable, p->sz, addr, (char *)&st, sizeof(st)) < 0)
+    return -1;
+  return 0;
 }
